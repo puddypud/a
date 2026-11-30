@@ -1,0 +1,193 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>let it bloom</title>
+<style>
+  :root { --bg: #000; box-sizing: border-box; padding-top: env(safe-area-inset-top, 0px); padding-bottom: env(safe-area-inset-bottom, 0px); }
+  @media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) { --bg: #000; color-scheme: dark; } }
+  :root[data-theme="dark"] { --bg: #000; color-scheme: dark; }
+  html, body { height: 100%; margin: 0; overflow: hidden; background: var(--bg); touch-action: manipulation; }
+  body { background: var(--bg); cursor: pointer; }
+  canvas { position: fixed; inset: 0; width: 100%; height: 100%; display: block; }
+</style>
+</head>
+<body>
+<canvas id="c" role="img" aria-label="A rose made of the words let it bloom grows from a dot, blooms, scatters into particles, and starts over"></canvas>
+<script>
+(function () {
+  var cv = document.getElementById("c"), ctx = cv.getContext("2d");
+  var gcv = document.createElement("canvas"), gctx = gcv.getContext("2d");
+  var TP = Math.PI * 2, T = 12, TXT = "let it bloom ";
+  function smooth(x) { x = Math.max(0, Math.min(1, x)); return x * x * (3 - 2 * x); }
+
+  /* Rose built from four rings of cupped, curling petals that open outward */
+  var RING = [
+    { n: 3, L: 0.46, a: 0.03, h: 0.16, b: 0.45 }, { n: 4, L: 0.62, a: 0.08, h: 0.10, b: 0.65 },
+    { n: 5, L: 0.82, a: 0.14, h: 0.03, b: 0.85 }, { n: 6, L: 1.0, a: 0.22, h: -0.05, b: 1.02 }
+  ];
+  var SS = 52, WW = 40, PP = SS * WW, petals = [];
+  RING.forEach(function (r, k) {
+    for (var p = 0; p < r.n; p++) petals.push({ k: k, ph: k * 0.9 + p * TP / r.n + 0.3 * Math.sin(p * 2.1 + k) });
+  });
+  var P = petals.length * PP;
+  var PX = new Float32Array(P), PY = new Float32Array(P), PZ = new Float32Array(P);
+  var NX = new Float32Array(P), NY = new Float32Array(P), NZ = new Float32Array(P);
+  var PS = new Float32Array(P), PE = new Float32Array(P), R3 = new Float32Array(P), GP = new Uint8Array(P);
+  var NORM_R = 1, NORM_Z = 0, delay = petals.map(function () { return Math.random() * 0.5; });
+  for (var q0 = 0; q0 < P; q0++) { R3[q0] = Math.random(); GP[q0] = (q0 / PP) | 0; }
+
+  function gen(o, setNorm) {
+    var mxr = 0, zs = 0;
+    petals.forEach(function (pt, pi) {
+      var r = RING[pt.k], ok = smooth((o * 1.35 - (3 - pt.k) * 0.14));
+      var b0 = 0.12 + (r.b - 0.12) * ok, c = 0.3 + 0.55 * ok, ae = r.a * (0.55 + 0.45 * ok);
+      var hw = (Math.PI / r.n) * 1.3, base = pi * PP;
+      for (var si = 0; si < SS; si++) {
+        var s = si / (SS - 1), ang = b0 + c * s;
+        var rho = ae + r.L * (Math.cos(b0) - Math.cos(ang)) / c, z = r.h + r.L * (Math.sin(ang) - Math.sin(b0)) / c;
+        var sh = Math.pow(Math.sin(Math.PI * (0.1 + 0.78 * s)), 0.5);
+        for (var wj = 0; wj < WW; wj++) {
+          var w = -1 + 2 * wj / (WW - 1), k = base + si * WW + wj;
+          var az = pt.ph + w * hw * sh;
+          var rr = rho - 0.16 * r.L * w * w * (0.2 + s) * ok + 0.05 * r.L * Math.sin(w * 4 + pt.ph * 3) * s * s * s * ok;
+          var zz = z + 0.12 * r.L * w * w * s;
+          PX[k] = rr * Math.cos(az); PY[k] = rr * Math.sin(az); PZ[k] = zz;
+          PS[k] = s; PE[k] = (Math.abs(w) > 0.86 || s > 0.94) ? 1 : 0;
+          if (setNorm) { mxr = Math.max(mxr, rr); zs += zz; }
+        }
+      }
+    });
+    if (setNorm) { NORM_R = mxr; NORM_Z = zs / P; }
+    for (var k2 = 0; k2 < P; k2++) { PX[k2] /= NORM_R; PY[k2] /= NORM_R; PZ[k2] = (PZ[k2] - NORM_Z) / NORM_R; }
+    for (var pi2 = 0; pi2 < petals.length; pi2++) {
+      var bs = pi2 * PP;
+      for (var a = 0; a < SS; a++) for (var d = 0; d < WW; d++) {
+        var kk = bs + a * WW + d, ka = bs + Math.min(SS - 1, a + 1) * WW + d, kb = bs + Math.max(0, a - 1) * WW + d;
+        var kc = bs + a * WW + Math.min(WW - 1, d + 1), kd = bs + a * WW + Math.max(0, d - 1);
+        var t1x = PX[ka] - PX[kb], t1y = PY[ka] - PY[kb], t1z = PZ[ka] - PZ[kb];
+        var t2x = PX[kc] - PX[kd], t2y = PY[kc] - PY[kd], t2z = PZ[kc] - PZ[kd];
+        var nx = t1y * t2z - t1z * t2y, ny = t1z * t2x - t1x * t2z, nz = t1x * t2y - t1y * t2x;
+        var nl = Math.hypot(nx, ny, nz) || 1;
+        NX[kk] = nx / nl; NY[kk] = ny / nl; NZ[kk] = nz / nl;
+      }
+    }
+  }
+  gen(1, true);
+
+  /* Palette: wine shadows, hot-pink petals, pale highlights */
+  var pal = [];
+  function mix(a, b, f) { return [a[0] + (b[0] - a[0]) * f, a[1] + (b[1] - a[1]) * f, a[2] + (b[2] - a[2]) * f]; }
+  for (var L = 0; L < 40; L++) {
+    var v = L / 39, c3 = v < 0.68 ? mix([30, 3, 18], [226, 80, 142], v / 0.68) : mix([226, 80, 142], [255, 238, 246], (v - 0.68) / 0.32);
+    pal.push("rgb(" + (c3[0] | 0) + "," + (c3[1] | 0) + "," + (c3[2] | 0) + ")");
+  }
+
+  var W, H, DPR, C, FS, SX, COLS, ROWS, S, dep, val;
+  function resize() {
+    DPR = Math.min(window.devicePixelRatio || 1, 2);
+    W = innerWidth; H = innerHeight;
+    cv.width = W * DPR; cv.height = H * DPR;
+    gcv.width = Math.ceil(W / 6); gcv.height = Math.ceil(H / 6);
+    var mn = Math.min(W, H);
+    C = Math.max(3, mn * 0.0058); FS = C * 1.12; SX = C / (0.6 * FS);
+    COLS = Math.ceil(W / C); ROWS = Math.ceil(H / C);
+    S = mn * 0.23;
+    dep = new Float32Array(COLS * ROWS); val = new Float32Array(COLS * ROWS);
+  }
+  resize();
+  window.addEventListener("resize", resize);
+
+  var lastO = 1;
+  function draw(t) {
+    ctx.setTransform(DPR, 0, 0, DPR, 0, 0);
+    ctx.globalCompositeOperation = "source-over"; ctx.globalAlpha = 1;
+    ctx.fillStyle = "#000"; ctx.fillRect(0, 0, W, H);
+    var cx0 = W / 2, cy0 = H * 0.46, any = false;
+    var o = smooth((t - 1.9) / 4.1), s = Math.max(0, Math.min(1, (t - 8) / 1.6));
+
+    ctx.setTransform(DPR * SX, 0, 0, DPR, 0, 0);
+    ctx.font = "bold " + FS + "px ui-monospace,Menlo,Consolas,monospace";
+    ctx.textBaseline = "top";
+
+    if (t >= 1.8 && t < 9.7) {
+      if (o !== lastO) { gen(o, false); lastO = o; }
+      dep.fill(1e9); any = true;
+      var a = t * 0.5 + 0.4, el = 0.82 + 0.08 * Math.sin(t * 0.7);
+      var ca = Math.cos(a), sa = Math.sin(a), ce = Math.cos(el), se = Math.sin(el);
+      var white = Math.max(0, 1 - o * 2.2) * 0.5, grow = 0.25 + 0.75 * smooth((t - 1.8) / 2);
+      for (var q = 0; q < P; q++) {
+        var ls = 0, sp = 0;
+        if (s > 0) {
+          var dl = delay[GP[q]]; ls = smooth((s - dl * 0.6) / (1 - dl * 0.6));
+          if (R3[q] < Math.pow(ls, 0.9) * 0.95) continue;
+          sp = Math.pow(ls, 1.25);
+        }
+        var x1 = PX[q] * ca - PY[q] * sa, y1 = PX[q] * sa + PY[q] * ca, z0 = PZ[q];
+        var d = y1 * ce - z0 * se, pz = grow / (1 + 0.24 * d);
+        var sx = x1 * pz, sy = (z0 * ce + y1 * se) * pz;
+        if (sp > 0) { sx += sp * (0.8 + 3 * R3[q] * 1.3 + 0.8 * delay[GP[q]]); sy += sp * (R3[q] * 7 % 1 - 0.3) * 1.1; }
+        var cx = ((cx0 + sx * S) / C) | 0, cy = ((cy0 - sy * S) / C) | 0;
+        if (cx < 0 || cy < 0 || cx >= COLS || cy >= ROWS) continue;
+        var id = cy * COLS + cx;
+        if (d >= dep[id]) continue;
+        dep[id] = d;
+        var nx1 = NX[q] * ca - NY[q] * sa, ny1 = NX[q] * sa + NY[q] * ca, nz1 = NZ[q];
+        var nUp = nz1 * ce + ny1 * se, nTo = -(ny1 * ce - nz1 * se);
+        var dot = Math.abs(-0.4 * nx1 + 0.45 * nUp + 0.8 * nTo);
+        var vv = 0.04 + 0.5 * Math.pow(dot, 1.1) + 0.3 * Math.pow(PS[q], 1.3) + PE[q] * 0.12 + white - ls * 0.3;
+        vv *= 0.45 + 0.55 * Math.min(1, PS[q] * 2.4);
+        val[id] = vv < 0 ? 0 : vv > 1 ? 1 : vv;
+      }
+      for (var c = 0; c < dep.length; c++) {
+        if (dep[c] > 1e8) continue;
+        var col = c % COLS, row = (c / COLS) | 0;
+        ctx.fillStyle = pal[Math.floor(val[c] * 39.99)];
+        ctx.fillText(TXT.charAt((col + row * 5) % 13), col * C / SX, row * C);
+      }
+    }
+
+    /* Golden orb that drifts out with the petals */
+    if (t >= 8.4 && t < 10) {
+      var oq = (t - 8.4) / 1.6, OR = S * 0.17 * Math.min(1, oq * 4) * (1 - smooth((oq - 0.7) / 0.3) * 0.9);
+      var ox0 = cx0 - 0.5 * S + 1.9 * S * oq, oy0 = cy0 + 0.55 * S - 0.25 * S * oq;
+      for (var oy = Math.floor((oy0 - OR) / C); oy <= Math.ceil((oy0 + OR) / C); oy++)
+        for (var ox = Math.floor((ox0 - OR) / C); ox <= Math.ceil((ox0 + OR) / C); ox++) {
+          var dd = Math.hypot(ox * C + C / 2 - ox0, oy * C + C / 2 - oy0) / OR;
+          if (dd > 1) continue;
+          ctx.fillStyle = "hsl(40,100%," + (38 + (1 - dd) * 30) + "%)";
+          ctx.fillText(TXT.charAt((ox + oy * 5 + 99) % 13), ox * C / SX, oy * C);
+        }
+      any = true;
+    }
+
+    /* Seed dot at the start and end of the loop */
+    ctx.setTransform(DPR, 0, 0, DPR, 0, 0);
+    if (t < 1.9 || t >= 10.4) {
+      var g = t < 1.9 ? smooth((t - 1.0) / 0.9) : 0, w = 3 + 9 * g, h = 2.5 + 7 * g;
+      ctx.fillStyle = "#fff"; ctx.fillRect(cx0 - w / 2, cy0 + S * 0.55 * (1 - g) - h / 2, w, h);
+      any = true;
+    }
+
+    if (any) { /* soft glow: blur a shrunken copy and add it back */
+      gctx.imageSmoothingEnabled = true;
+      gctx.clearRect(0, 0, gcv.width, gcv.height);
+      gctx.drawImage(cv, 0, 0, gcv.width, gcv.height);
+      ctx.globalCompositeOperation = "lighter"; ctx.globalAlpha = 0.9;
+      ctx.drawImage(gcv, 0, 0, W, H); ctx.drawImage(gcv, 0, 0, W, H);
+      ctx.globalCompositeOperation = "source-over"; ctx.globalAlpha = 1;
+    }
+  }
+
+  var t0 = performance.now();
+  document.addEventListener("pointerdown", function () { t0 = performance.now(); });
+  function frame(now) {
+    draw(((now - t0) / 1000) % T);
+    requestAnimationFrame(frame);
+  }
+  requestAnimationFrame(frame);
+})();
+</script>
+</body>
+</html>
